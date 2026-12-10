@@ -261,6 +261,7 @@ static void isert_send_data_rsp(struct iscsi_cmnd *req, const u8 *sense,
 {
 	struct iscsi_cmnd *rsp;
 	struct iscsi_conn *conn;
+	bool partial = false;
 	int err;
 
 	TRACE_ENTRY();
@@ -286,10 +287,22 @@ static void isert_send_data_rsp(struct iscsi_cmnd *req, const u8 *sense,
 
 	conn_get(conn);
 	if (status != SAM_STAT_CHECK_CONDITION)
-		err = isert_send_data_in(req, rsp);
+		err = isert_send_data_in(req, rsp, &partial);
 	else
 		err = isert_pdu_tx(rsp);
-	if (unlikely(err)) {
+	if (unlikely(partial)) {
+		/*
+		 * Some RDMA WRITEs were posted but not the SEND, so no
+		 * completion will release rsp. Releasing it here would let
+		 * req's buffer be unmapped and reused while the posted
+		 * WRITEs still use it, and their completions still refer
+		 * to req. Keep the references, leaking rsp and blocking
+		 * the connection close, and close the connection.
+		 */
+		PRINT_CRIT_ERROR("conn:%p rsp:%p partially posted, closing connection",
+				 conn, rsp);
+		mark_conn_closed(conn);
+	} else if (unlikely(err)) {
 		/* Nothing was posted, so no completion will release rsp */
 		rsp_cmnd_release(rsp);
 		conn_put(conn);

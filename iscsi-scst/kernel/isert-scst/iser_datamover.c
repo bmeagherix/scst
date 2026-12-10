@@ -261,7 +261,7 @@ int isert_request_data_out(struct iscsi_cmnd *iscsi_cmnd)
 }
 
 int isert_send_data_in(struct iscsi_cmnd *iscsi_cmnd,
-		       struct iscsi_cmnd *iscsi_rsp)
+		       struct iscsi_cmnd *iscsi_rsp, bool *partial)
 {
 	struct isert_cmnd *isert_cmnd = container_of(iscsi_cmnd,
 						    struct isert_cmnd, iscsi);
@@ -271,12 +271,14 @@ int isert_send_data_in(struct iscsi_cmnd *iscsi_cmnd,
 						    struct isert_cmnd, iscsi);
 	int ret;
 
+	*partial = false;
 	ret = isert_prepare_rdma(isert_cmnd, isert_conn, ISER_WR_RDMA_WRITE);
 	if (unlikely(ret < 0))
 		return ret;
 
 	isert_tx_pdu_convert_from_iscsi(isert_rsp, iscsi_rsp);
-	ret = isert_pdu_post_rdma_write(isert_conn, isert_cmnd, isert_rsp, ret);
+	ret = isert_pdu_post_rdma_write(isert_conn, isert_cmnd, isert_rsp, ret,
+					partial);
 
 	return ret;
 }

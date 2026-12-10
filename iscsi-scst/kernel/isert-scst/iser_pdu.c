@@ -600,7 +600,7 @@ int isert_pdu_send(struct isert_conn *isert_conn,
 	wr->send_wr.wr.num_sge = isert_pdu_prepare_send(isert_conn, tx_pdu);
 #endif
 
-	err = isert_post_send(isert_conn, wr, 1);
+	err = isert_post_send(isert_conn, wr, 1, NULL);
 	if (unlikely(err)) {
 		PRINT_ERROR("Failed to send pdu conn:%p pdu:%p err:%d",
 			    isert_conn, tx_pdu, err);
@@ -610,11 +610,17 @@ int isert_pdu_send(struct isert_conn *isert_conn,
 	return err;
 }
 
+/*
+ * Posts the RDMA WRITEs of @isert_cmd chained to the SEND of @isert_rsp.
+ * On failure, *@partial tells whether some of the RDMA WRITEs were
+ * posted even though the SEND was not.
+ */
 int isert_pdu_post_rdma_write(struct isert_conn *isert_conn,
 			      struct isert_cmnd *isert_cmd,
 			      struct isert_cmnd *isert_rsp,
-			      int wr_cnt)
+			      int wr_cnt, bool *partial)
 {
+	int num_posted;
 	int err;
 
 	TRACE_ENTRY();
@@ -627,7 +633,9 @@ int isert_pdu_post_rdma_write(struct isert_conn *isert_conn,
 								     isert_rsp);
 #endif
 	isert_link_send_pdu_wrs(isert_cmd, isert_rsp, wr_cnt);
-	err = isert_post_send(isert_conn, &isert_cmd->wr[0], wr_cnt + 1);
+	err = isert_post_send(isert_conn, &isert_cmd->wr[0], wr_cnt + 1,
+			      &num_posted);
+	*partial = err && num_posted > 0;
 	if (unlikely(err)) {
 		PRINT_ERROR("Failed to send pdu conn:%p pdu:%p err:%d",
 			    isert_conn, isert_cmd, err);
@@ -644,7 +652,7 @@ int isert_pdu_post_rdma_read(struct isert_conn *isert_conn,
 
 	TRACE_ENTRY();
 
-	err = isert_post_send(isert_conn, &isert_cmd->wr[0], wr_cnt);
+	err = isert_post_send(isert_conn, &isert_cmd->wr[0], wr_cnt, NULL);
 	if (unlikely(err)) {
 		PRINT_ERROR("Failed to send pdu conn:%p pdu:%p err:%d",
 			    isert_conn, isert_cmd, err);
