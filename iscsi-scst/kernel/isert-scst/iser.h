@@ -87,6 +87,11 @@ struct isert_conn;
 
 struct isert_wr {
 	enum isert_wr_op	wr_op;
+	/*
+	 * Send queue slots to return to isert_conn::sq_free when this WR
+	 * completes. Nonzero only on the last WR of a posted send chain.
+	 */
+	int			sq_slots;
 	struct isert_buf	*buf;
 
 	struct isert_conn       *conn;
@@ -109,6 +114,9 @@ struct isert_wr {
 #define ISER_MAX_WCE		2048
 
 #define ISER_MIN_SQ_SIZE	16
+
+/* Send queue slots kept for the drain WR, which is posted outside sq_free */
+#define ISER_SQ_DRAIN_SLOTS	1
 
 struct isert_cmnd {
 	struct iscsi_cmnd	iscsi ____cacheline_aligned;
@@ -185,6 +193,12 @@ struct isert_conn {
 	struct isert_device	*isert_dev;
 	struct ib_qp		*qp;
 	struct isert_cq		*cq_desc;
+	/*
+	 * Free send queue slots. isert_post_send() reserves a whole chain
+	 * before posting it, and the slots come back when the chain's last
+	 * WR completes.
+	 */
+	atomic_t		sq_free;
 
 	enum isert_conn_state	state;
 	/* Serializes connection-state changes, disconnect and drain posting. */
