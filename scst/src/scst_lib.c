@@ -4778,6 +4778,14 @@ static struct scst_acg_dev *__scst_acg_del_lun(struct scst_acg *acg,
 			scst_del_tgt_dev(tgt_dev);
 			mutex_unlock(&sess->tgt_dev_list_mutex);
 
+			/*
+			 * The tgt_dev is freed later, possibly after its
+			 * session. Hand its PR registration to another
+			 * tgt_dev of the same initiator now, so that PR
+			 * commands do not reach the session through it.
+			 */
+			scst_pr_clear_tgt_dev(tgt_dev);
+
 			list_add_tail(&tgt_dev->extra_tgt_dev_list_entry,
 				      tgt_dev_list);
 		}
