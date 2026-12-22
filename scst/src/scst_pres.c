@@ -562,7 +562,13 @@ static void scst_pr_abort_reg(struct scst_device *dev, struct scst_cmd *pr_cmd,
 
 	scst_assert_pr_mutex_held(dev);
 
-	if (!reg->tgt_dev) {
+	/*
+	 * An unlinked tgt_dev's LUN number no longer reaches it: the abort
+	 * below would find no LUN, or the replacement device. Its session
+	 * may also be going away.
+	 */
+	if (!reg->tgt_dev ||
+	    test_bit(SCST_TGT_DEV_UNLINKED, &reg->tgt_dev->tgt_dev_flags)) {
 		TRACE_PR("Registrant %s/%d (%p, key 0x%016llx) has no session",
 			 debug_transport_id_to_initiator_name(reg->transport_id),
 			 reg->rel_tgt_id, reg, be64_to_cpu(reg->key));
