@@ -4959,6 +4959,20 @@ out:
 }
 
 /*
+ * Account for the abort phase of a PREEMPT AND ABORT task management
+ * command, waking the PR command waiting in scst_pr_preempt_and_abort()
+ * when it is the last one.
+ */
+static void scst_pr_abort_phase_done(struct scst_mgmt_cmd *mcmd)
+{
+	struct scst_pr_abort_all_pending_mgmt_cmds_counter *pr_cnt =
+		mcmd->origin_pr_cmd->pr_abort_counter;
+
+	if (atomic_dec_and_test(&pr_cnt->pr_aborting_cnt))
+		complete_all(&pr_cnt->pr_aborting_cmpl);
+}
+
+/*
  * Returns 0 on success, < 0 if there is no device handler or > 0 if activity
  * has been suspended. No locks, protection is done by the suspended activity.
  */
@@ -5596,8 +5610,6 @@ static int scst_abort_task_set(struct scst_mgmt_cmd *mcmd)
 
 	if (mcmd->fn == SCST_PR_ABORT_ALL) {
 		struct scst_cmd *orig_pr_cmd = mcmd->origin_pr_cmd;
-		struct scst_pr_abort_all_pending_mgmt_cmds_counter *pr_cnt =
-			orig_pr_cmd->pr_abort_counter;
 
 		if (tgt_dev->curr_order_data->aca_tgt_dev == (unsigned long)mcmd->mcmd_tgt_dev) {
 			/* PR cmd is clearing the commands received on the faulted I_T nexus */
@@ -5613,8 +5625,7 @@ static int scst_abort_task_set(struct scst_mgmt_cmd *mcmd)
 			}
 		}
 
-		if (atomic_dec_and_test(&pr_cnt->pr_aborting_cnt))
-			complete_all(&pr_cnt->pr_aborting_cmpl);
+		scst_pr_abort_phase_done(mcmd);
 	}
 
 	tm_dbg_task_mgmt(mcmd->mcmd_tgt_dev->dev, "ABORT TASK SET/PR ABORT", 0);
@@ -5834,6 +5845,13 @@ int scst_mgmt_cmd_init(struct scst_mgmt_cmd *mcmd)
 			PRINT_ERROR("Corresponding device for LUN %lld not found",
 				    (unsigned long long)mcmd->lun);
 			scst_mgmt_cmd_set_status(mcmd, SCST_MGMT_STATUS_LUN_NOT_EXIST);
+			/*
+			 * scst_abort_task_set() won't run, so account for the
+			 * abort phase here, or the PR command waits for it
+			 * forever while holding dev_pr_mutex.
+			 */
+			if (mcmd->fn == SCST_PR_ABORT_ALL)
+				scst_pr_abort_phase_done(mcmd);
 			res = scst_set_mcmd_next_state(mcmd);
 		} else {
 			res = rc;
