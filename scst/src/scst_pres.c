@@ -581,12 +581,10 @@ static void scst_pr_abort_reg(struct scst_device *dev, struct scst_cmd *pr_cmd,
 	rc = scst_rx_mgmt_fn_lun(sess, SCST_PR_ABORT_ALL, &packed_lun, sizeof(packed_lun),
 				 SCST_NON_ATOMIC, pr_cmd);
 	if (rc != 0) {
-		/*
-		 * There's nothing more we can do here... Hopefully, it would
-		 * never happen.
-		 */
+		/* Nothing was aborted, so don't report success. */
 		PRINT_ERROR("SCST_PR_ABORT_ALL failed %d (sess %p)",
 			    rc, sess);
+		WRITE_ONCE(pr_cmd->pr_abort_counter->pr_abort_failed, true);
 		goto out;
 	}
 
@@ -2307,6 +2305,18 @@ void scst_pr_preempt_and_abort(struct scst_cmd *cmd, u8 *buffer, int buffer_size
 
 	if (!atomic_dec_and_test(&cmd->pr_abort_counter->pr_aborting_cnt))
 		wait_for_completion(&cmd->pr_abort_counter->pr_aborting_cmpl);
+
+	/*
+	 * An abort that could not be run, e.g. because its LUN was deleted or
+	 * now maps another device before the task management thread looked
+	 * it up, leaves that initiator's commands running. Don't report
+	 * success. The preemption itself has already taken effect.
+	 */
+	if (READ_ONCE(cmd->pr_abort_counter->pr_abort_failed)) {
+		PRINT_ERROR("PREEMPT AND ABORT on dev %s: an abort could not be run",
+			    cmd->dev->virt_name);
+		scst_set_cmd_error(cmd, SCST_LOAD_SENSE(scst_sense_internal_failure));
+	}
 
 out:
 	TRACE_EXIT();
